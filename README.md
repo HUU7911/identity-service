@@ -49,7 +49,7 @@ identity-service/
 ├── .mvn/
 ├── src/
 │   ├── main/
-│   │   ├── java/com/ecommere/identity_service/
+│   │   ├── java/com/ecommere/identity/
 │   │   │   ├── configuration/
 │   │   │   │   ├── ApplicationInitConfig.java
 │   │   │   │   ├── CustomJwtDecoder.java
