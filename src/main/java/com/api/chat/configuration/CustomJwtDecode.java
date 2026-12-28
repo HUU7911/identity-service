@@ -18,14 +18,14 @@ import java.util.Objects;
 
 @Component
 @RequiredArgsConstructor(onConstructor = @__(@Autowired))
-public class CustomJwtDecoder implements JwtDecoder {
+public class CustomJwtDecode implements JwtDecoder {
 
     @Value("${jwt.signerKey}")
     private String SIGNER_KEY;
 
     private final AuthenticationService authenticationService;
 
-    private NimbusJwtDecoder nimbusJwtDecoder;
+    private NimbusJwtDecoder nimbusJwtDecode;
 
     @NullMarked
     @Override
@@ -41,14 +41,14 @@ public class CustomJwtDecoder implements JwtDecoder {
             throw new JwtException(e.getMessage());
         }
 
-        if (Objects.isNull(nimbusJwtDecoder)){
+        if (Objects.isNull(nimbusJwtDecode)){
             SecretKeySpec secretKeySpec = new SecretKeySpec(SIGNER_KEY.getBytes(), "HS256");
-            nimbusJwtDecoder = NimbusJwtDecoder
+            nimbusJwtDecode = NimbusJwtDecoder
                     .withSecretKey(secretKeySpec)
                     .macAlgorithm(MacAlgorithm.HS256)
                     .build();
         }
 
-        return nimbusJwtDecoder.decode(token);
+        return nimbusJwtDecode.decode(token);
     }
 }
