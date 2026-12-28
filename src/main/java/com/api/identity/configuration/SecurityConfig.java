@@ -1,5 +1,7 @@
 package com.api.identity.configuration;
 
+import org.springframework.security.config.ObjectPostProcessor;
+import org.springframework.security.web.csrf.CsrfFilter;
 import com.api.identity.constant.RoleDefine;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.NonFinal;
@@ -50,6 +52,15 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
+                            @Override
+                            public <O extends CsrfFilter> O postProcess(O filter) {
+                                filter.setRequireCsrfProtectionMatcher(request ->
+                                        CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request)
+                                                && request.getHeader("Authorization") == null);
+                                return filter;
+                            }
+                        })
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -60,6 +71,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/users")
                         .hasRole(RoleDefine.ADMIN.name())
                         .requestMatchers(HttpMethod.POST, ADMIN_ENDPOINTS)
+                        .hasRole(RoleDefine.ADMIN.name())
+                        .requestMatchers("/roles/**", "/permission/**")
                         .hasRole(RoleDefine.ADMIN.name())
                         .anyRequest().authenticated()
                 )

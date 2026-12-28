@@ -25,7 +25,6 @@ import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
@@ -75,7 +74,7 @@ public class AuthenticationService {
         boolean valid = true;
 
         try {
-            verifyToken(token, true);
+            verifyToken(token, false);
         }catch (AppException | JOSEException | ParseException e) {
             valid = false;
         }
@@ -89,8 +88,6 @@ public class AuthenticationService {
         var user = userRepository.findByUsername(request.getUsername()).orElseThrow(
                 () -> new AppException(ErrorCode.USER_NOT_EXISTS)
         );
-
-        PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(20);
 
         boolean authenticated = passwordEncoder.matches(request.getPassword(), user.getPassword());
 
@@ -109,11 +106,11 @@ public class AuthenticationService {
     public AuthenticationResponse outboundIdentity(String code) {
 
         var response = outboundIdentityClient.exchangeToken(ExchangeTokenRequest.builder()
-                        .code(code)
-                        .clientId(clientId)
-                        .clientSecret(clientSecret)
-                        .redirectUri(redirectUrl)
-                        .grantType(GRANT_TYPE)
+                .code(code)
+                .clientId(clientId)
+                .clientSecret(clientSecret)
+                .redirectUri(redirectUrl)
+                .grantType(GRANT_TYPE)
                 .build());
 
         var userInfo = outboundUserClient.getUserInfo("json", response.getAccessToken());
@@ -123,13 +120,12 @@ public class AuthenticationService {
             Set<Role> roles = new HashSet<>();
             roleRepository.findById(RoleDefine.USER.name()).ifPresent(roles::add);
             user = userRepository.save(User.builder()
-                            .id(userInfo.getId())
-                            .username(userInfo.getName())
-                            .password(passwordEncoder.encode(userInfo.getEmail()))
-                            .firstName(userInfo.getFamilyName())
-                            .lastName(userInfo.getGivenName())
-                            .email(userInfo.getEmail())
-                            .roles(roles)
+                    .username(userInfo.getName())
+                    .password(passwordEncoder.encode(UUID.randomUUID().toString()))
+                    .firstName(userInfo.getFamilyName())
+                    .lastName(userInfo.getGivenName())
+                    .email(userInfo.getEmail())
+                    .roles(roles)
                     .build());
         }
 
@@ -140,23 +136,35 @@ public class AuthenticationService {
                 .authenticated(true)
                 .build();
     }
-
-    private SignedJWT verifyToken(String token, boolean isValid)
+    
+    private SignedJWT verifyToken(String token, boolean forRefresh)
             throws JOSEException, ParseException {
 
-        JWSVerifier verifier = new MACVerifier(SIGNER_KEY.getBytes());
+        if (token == null || token.isBlank()) {
+            throw new AppException(ErrorCode.UNAUTHENTICATED);
+        }
 
         SignedJWT signedJWT = SignedJWT.parse(token);
 
-        Date expiryTime = (isValid)
-                ? new Date(signedJWT.getJWTClaimsSet().getIssueTime().toInstant()
-                .plus(refreshableDuration, ChronoUnit.SECONDS).toEpochMilli())
-                : signedJWT.getJWTClaimsSet().getExpirationTime();
+        if (!signedJWT.verify(new MACVerifier(SIGNER_KEY.getBytes()))) {
+            throw new AppException(ErrorCode.UNAUTHENTICATED);
+        }
 
-        var verified = signedJWT.verify(verifier);
+        var claims = signedJWT.getJWTClaimsSet();
+        String jti = claims.getJWTID();
+        Date issueTime = claims.getIssueTime();
+        Date expiryTime = claims.getExpirationTime();
 
-        if (!verified || expiryTime == null || !expiryTime.after(new Date())) {
-            throw new AppException(ErrorCode.UNAUTHORIZED);
+        if (jti == null || issueTime == null || expiryTime == null) {
+            throw new AppException(ErrorCode.UNAUTHENTICATED);
+        }
+
+        Instant deadline = forRefresh
+                ? issueTime.toInstant().plus(refreshableDuration, ChronoUnit.SECONDS)
+                : expiryTime.toInstant();
+
+        if (!deadline.isAfter(Instant.now()) || invalidateTokenRepository.existsById(jti)) {
+            throw new AppException(ErrorCode.UNAUTHENTICATED);
         }
 
         return signedJWT;
@@ -164,23 +172,15 @@ public class AuthenticationService {
 
     public void logout(LogoutRequest request) {
         try {
-            var sigToken = verifyToken(request.getToken(), true);
+            var claims = verifyToken(request.getToken(), true).getJWTClaimsSet();
 
-            String jti = sigToken.getJWTClaimsSet().getJWTID();
-
-            if (invalidateTokenRepository.existsById(jti)) {
-                throw new AppException(ErrorCode.UNAUTHORIZED);
-            }
-
-            Date expiryTime = sigToken.getJWTClaimsSet().getExpirationTime();
-
-            InvalidateToken invalidateToken = InvalidateToken.builder()
-                    .Id(jti)
-                    .expiryTime(expiryTime)
-                    .build();
-            invalidateTokenRepository.save(invalidateToken);
-        } catch (ParseException | JOSEException e) {
-            throw new RuntimeException("Logout failed", e);
+            invalidateTokenRepository.save(InvalidateToken.builder()
+                    .Id(claims.getJWTID())
+                    .expiryTime(claims.getExpirationTime())
+                    .build());
+        } catch (AppException | ParseException | JOSEException e) {
+            // token đã hỏng, hết hạn hoặc đã thu hồi: coi như đã đăng xuất
+            log.debug("Logout with unusable token: {}", e.getMessage());
         }
     }
 
@@ -245,7 +245,7 @@ public class AuthenticationService {
                 stringJoiner.add("ROLE_" + role.getName());
                 if (!CollectionUtils.isEmpty(role.getPermissions())) {
                     role.getPermissions().forEach(permission ->
-                        stringJoiner.add(permission.getName()));
+                            stringJoiner.add(permission.getName()));
                 }
             });
         }

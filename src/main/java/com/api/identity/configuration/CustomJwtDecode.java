@@ -1,5 +1,6 @@
 package com.api.identity.configuration;
 
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import com.api.identity.dto.request.IntrospectRequest;
 import com.api.identity.service.AuthenticationService;
 import lombok.RequiredArgsConstructor;
@@ -31,14 +32,12 @@ public class CustomJwtDecode implements JwtDecoder {
     @Override
     public Jwt decode(String token) throws JwtException {
 
-        try {
-            var response = authenticationService.introspect(IntrospectRequest.builder()
-                            .token(token)
-                    .build());
-            if (!response.isValid())
-                throw new JwtException("Invalid token");
-        }catch (Exception e){
-            throw new JwtException(e.getMessage());
+        var response = authenticationService.introspect(IntrospectRequest.builder()
+                .token(token)
+                .build());
+
+        if (!response.isValid()) {
+            throw new BadJwtException("Invalid token");
         }
 
         if (Objects.isNull(nimbusJwtDecode)){

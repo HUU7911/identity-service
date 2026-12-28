@@ -1,5 +1,7 @@
 package com.api.identity.controller;
 
+import lombok.experimental.NonFinal;
+import org.springframework.beans.factory.annotation.Value;
 import com.api.identity.configuration.CookieConfig;
 import com.api.identity.dto.ApiResponse;
 import com.api.identity.dto.request.AuthenticationRequest;
@@ -27,13 +29,17 @@ public class AuthenticationController {
     AuthenticationService authenticationService;
     CookieConfig cookieConfig;
 
+    @NonFinal
+    @Value("${jwt.refreshable-duration}")
+    long refreshableDuration;
+
     @PostMapping("/login")
     ApiResponse<AuthenticationResponse> authenticate(
             @RequestBody AuthenticationRequest request,
             HttpServletResponse response
     ) {
         var result = authenticationService.authenticate(request);
-        response.addHeader("Set-Cookie", cookieConfig.createAccessTokenCookie(result.getToken(), 900).toString());
+        response.addHeader("Set-Cookie", cookieConfig.createAccessTokenCookie(result.getToken(), refreshableDuration).toString());
         return ApiResponse.<AuthenticationResponse>builder()
                 .results(AuthenticationResponse.builder()
                         .authenticated(true)
@@ -72,7 +78,7 @@ public class AuthenticationController {
                         .token(token)
                         .build()
         );
-        response.addHeader("Set-Cookie", cookieConfig.createAccessTokenCookie(result.getToken(), 900).toString());
+        response.addHeader("Set-Cookie", cookieConfig.createAccessTokenCookie(result.getToken(), refreshableDuration).toString());
         return ApiResponse.<AuthenticationResponse>builder()
                 .results(AuthenticationResponse.builder()
                         .authenticated(true)
@@ -81,9 +87,17 @@ public class AuthenticationController {
     }
 
     @PostMapping("/outbound/identity")
-    ApiResponse<AuthenticationResponse> outboundIdentity(@RequestParam("code") String code) {
+    ApiResponse<AuthenticationResponse> outboundIdentity(
+            @RequestParam("code") String code,
+            HttpServletResponse response
+    ) {
+        var result = authenticationService.outboundIdentity(code);
+        response.addHeader("Set-Cookie",
+                cookieConfig.createAccessTokenCookie(result.getToken(), refreshableDuration).toString());
         return ApiResponse.<AuthenticationResponse>builder()
-                .results(authenticationService.outboundIdentity(code))
+                .results(AuthenticationResponse.builder()
+                        .authenticated(true)
+                        .build())
                 .build();
     }
 }

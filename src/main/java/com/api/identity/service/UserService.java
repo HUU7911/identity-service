@@ -91,7 +91,7 @@ public class UserService {
     @PreAuthorize("hasRole('ADMIN')")
     public PageResponse<UserResponse> getAllUsers(int page, int size){
 
-        Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        Sort sort = Sort.by(Sort.Direction.DESC, "id");
         Pageable pageable = PageRequest.of(page, size, sort);
         var pageData = userRepository.findAll(pageable);
 
@@ -106,6 +106,7 @@ public class UserService {
                 ).build();
     }
 
+    @Transactional
     public UserResponse updateUser(UserUpdateRequest request){
         String userId = SecurityContextHolder.getContext().getAuthentication().getName();
 
@@ -113,8 +114,11 @@ public class UserService {
                 () -> new AppException(ErrorCode.USER_NOT_FOUND)
         );
 
+        String currentPassword = user.getPassword();
         userMapper.updateUser(user, request);
-        user.setPassword(passwordEncoder.encode(user.getPassword()));
+        user.setPassword(request.getPassword() == null || request.getPassword().isBlank()
+                ? currentPassword
+                : passwordEncoder.encode(request.getPassword()));
 
         return userMapper.toUserResponse(user);
     }
