@@ -62,7 +62,7 @@ public class AuthenticationService {
     String redirectUrl;
 
     @NonFinal
-    final String GRANT_TYPE = "authorization_code";
+    static final String GRANT_TYPE = "authorization_code";
 
     public IntrospectResponse introspect(IntrospectRequest request) {
         String token = request.getToken();
