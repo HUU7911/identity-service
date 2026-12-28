@@ -3,6 +3,7 @@ package com.ecommere.identity_service.configuration;
 import com.ecommere.identity_service.dto.request.IntrospectRequest;
 import com.ecommere.identity_service.service.AuthenticationService;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -26,6 +27,7 @@ public class CustomJwtDecoder implements JwtDecoder {
 
     private NimbusJwtDecoder nimbusJwtDecoder;
 
+    @NullMarked
     @Override
     public Jwt decode(String token) throws JwtException {
 
