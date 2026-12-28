@@ -30,6 +30,8 @@ app:
     client-id: ${CLIENT_ID}
     client-secret: ${CLIENT_SECRET}
     redirect-url: ${REDIRECT_URL}
+  security:
+    cookie-secure: ${COOKIE_SECURE:true}
 
 logging:
   level:
