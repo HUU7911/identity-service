@@ -14,11 +14,11 @@
 	</parent>
 
 	<groupId>com.api</groupId>
-	<artifactId>chat-service</artifactId>
+	<artifactId>identity-service</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 
-	<name>chat-service</name>
-	<description>Chat Service</description>
+	<name>identity-service</name>
+	<description>Identity Service</description>
 
 	<properties>
 		<java.version>25</java.version>
