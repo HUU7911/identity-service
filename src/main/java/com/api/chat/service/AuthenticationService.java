@@ -1,15 +1,19 @@
 package com.api.chat.service;
 
+import com.api.chat.constant.RoleDefine;
 import com.api.chat.dto.request.*;
 import com.api.chat.dto.response.AuthenticationResponse;
 import com.api.chat.dto.response.IntrospectResponse;
 import com.api.chat.entity.InvalidateToken;
+import com.api.chat.entity.Role;
 import com.api.chat.entity.User;
 import com.api.chat.exception.AppException;
 import com.api.chat.exception.ErrorCode;
 import com.api.chat.repository.InvalidateTokenRepository;
+import com.api.chat.repository.RoleRepository;
 import com.api.chat.repository.UserRepository;
 import com.api.chat.repository.httpclient.OutboundIdentityClient;
+import com.api.chat.repository.httpclient.OutboundUserClient;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.MACVerifier;
@@ -29,9 +33,7 @@ import org.springframework.util.CollectionUtils;
 import java.text.ParseException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Date;
-import java.util.StringJoiner;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -42,6 +44,9 @@ public class AuthenticationService {
     final UserRepository userRepository;
     final InvalidateTokenRepository invalidateTokenRepository;
     final OutboundIdentityClient outboundIdentityClient;
+    final OutboundUserClient outboundUserClient;
+    final RoleRepository roleRepository;
+    final PasswordEncoder passwordEncoder;
 
     @Value("${jwt.signerKey}")
     String SIGNER_KEY;
@@ -111,10 +116,27 @@ public class AuthenticationService {
                         .grantType(GRANT_TYPE)
                 .build());
 
-        log.info("Outbound Identity Token: {}", response);
+        var userInfo = outboundUserClient.getUserInfo("json", response.getAccessToken());
+        var user = userRepository.findByEmail(userInfo.getEmail()).orElse(null);
+
+        if (Objects.isNull(user)) {
+            Set<Role> roles = new HashSet<>();
+            roleRepository.findById(RoleDefine.USER.name()).ifPresent(roles::add);
+            user = userRepository.save(User.builder()
+                            .id(userInfo.getId())
+                            .username(userInfo.getName())
+                            .password(passwordEncoder.encode(userInfo.getEmail()))
+                            .firstName(userInfo.getFamilyName())
+                            .lastName(userInfo.getGivenName())
+                            .email(userInfo.getEmail())
+                            .roles(roles)
+                    .build());
+        }
+
+        String token = generateToken(user);
 
         return AuthenticationResponse.builder()
-                .token(response.getAccessToken())
+                .token(token)
                 .authenticated(true)
                 .build();
     }

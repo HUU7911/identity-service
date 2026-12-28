@@ -1,6 +1,7 @@
 package com.api.chat.controller;
 
 import com.api.chat.dto.ApiResponse;
+import com.api.chat.dto.PageResponse;
 import com.api.chat.dto.request.UserCreationRequest;
 import com.api.chat.dto.request.UserUpdateRequest;
 import com.api.chat.dto.response.UserResponse;
@@ -35,9 +36,12 @@ public class UserController {
     }
 
     @GetMapping
-    ApiResponse<List<UserResponse>> getAllUsers() {
-        return ApiResponse.<List<UserResponse>>builder()
-                .results(userService.getAllUsers())
+    ApiResponse<PageResponse<UserResponse>> getAllUsers(
+            @RequestParam(value = "page", required = false, defaultValue = "10") int page,
+            @RequestParam(value = "size", required = false, defaultValue = "10") int size
+    ) {
+        return ApiResponse.<PageResponse<UserResponse>>builder()
+                .results(userService.getAllUsers(page, size))
                 .build();
     }
 

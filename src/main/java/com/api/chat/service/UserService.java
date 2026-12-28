@@ -1,6 +1,7 @@
 package com.api.chat.service;
 
 import com.api.chat.constant.RoleDefine;
+import com.api.chat.dto.PageResponse;
 import com.api.chat.dto.request.UserCreationRequest;
 import com.api.chat.dto.request.UserUpdateRequest;
 import com.api.chat.dto.response.UserResponse;
@@ -15,6 +16,9 @@ import jakarta.transaction.Transactional;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -86,11 +90,21 @@ public class UserService {
     }
 
     @PreAuthorize("hasRole('ADMIN')")
-    public List<UserResponse> getAllUsers(){
-        return userRepository.findAll()
-                .stream()
-                .map(userMapper::toUserResponse)
-                .toList();
+    public PageResponse<UserResponse> getAllUsers(int page, int size){
+
+        Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        Pageable pageable = PageRequest.of(page, size, sort);
+        var pageData = userRepository.findAll(pageable);
+
+        return PageResponse.<UserResponse>builder()
+                .currentPage(page)
+                .pageSize(pageData.getSize())
+                .totalPages(pageData.getTotalPages())
+                .totalElements(pageData.getTotalElements())
+                .data(pageData.stream()
+                        .map(userMapper::toUserResponse)
+                        .toList()
+                ).build();
     }
 
     public UserResponse updateUser(UserUpdateRequest request){
@@ -106,6 +120,7 @@ public class UserService {
         return userMapper.toUserResponse(user);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     public void deleteUserById(String id){
         userRepository.deleteById(id);
     }
