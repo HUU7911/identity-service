@@ -338,6 +338,19 @@ http://localhost:8080/identity
 
 ---
 
+## 6. Testing frontend
+
+```bash
+git clone https://github.com/HUU7911/identity-frontend
+```
+## 7. Running
+
+```bash
+cd identity-frontend
+npm install
+npm run dev
+```
+
 # 🔐 Authentication
 
 Authentication sử dụng JWT với thuật toán:

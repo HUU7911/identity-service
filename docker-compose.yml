@@ -47,7 +47,7 @@ services:
 
     environment:
       # Database
-      DB_URL: jdbc:mysql://mysql:3307/${MYSQL_DATABASE:-user_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-user_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       USER_NAME: ${USER_NAME:-root}
       PASSWORD: ${PASSWORD:?PASSWORD is required}
 
