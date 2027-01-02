@@ -1,0 +1,23 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:identity;MODE=MySQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+jwt:
+  signerKey: test-signer-key-with-at-least-32-bytes-123456
+  valid-duration: 3600
+  refreshable-duration: 7200
+
+app:
+  config:
+    client-id: test-client
+    client-secret: test-secret
+    redirect-url: http://localhost:5173/callback
+  security:
+    cookie-secure: false

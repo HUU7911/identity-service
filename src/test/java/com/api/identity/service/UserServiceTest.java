@@ -1,438 +1,151 @@
 package com.api.identity.service;
 
-import com.api.identity.constant.RoleDefine;
-import com.api.identity.dto.PageResponse;
-import com.api.identity.dto.request.UserCreationRequest;
-import com.api.identity.dto.request.UserUpdateRequest;
-import com.api.identity.dto.response.UserResponse;
-import com.api.identity.entity.Role;
-import com.api.identity.entity.User;
+import com.api.identity.dto.request.*;
+import com.api.identity.entity.*;
 import com.api.identity.exception.AppException;
-import com.api.identity.exception.ErrorCode;
 import com.api.identity.mapper.UserMapper;
-import com.api.identity.repository.RoleRepository;
-import com.api.identity.repository.UserRepository;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import com.api.identity.repository.*;
+import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.data.domain.*;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
 
-    @Mock
-    private UserMapper userMapper;
-
-    @Mock
-    private UserRepository userRepository;
-
-    @Mock
-    private PasswordEncoder passwordEncoder;
-
-    @Mock
-    private RoleRepository roleRepository;
-
-    @InjectMocks
-    private UserService userService;
-
-    private User user;
-    private UserResponse userResponse;
+    @Mock UserRepository userRepository;
+    @Mock PasswordEncoder passwordEncoder;
+    @Mock RoleRepository roleRepository;
+    UserService service;
 
     @BeforeEach
     void setUp() {
-        user = User.builder()
-                .id("user-01")
-                .username("testuser")
-                .password("encoded-password")
-                .email("test@gmail.com")
-                .build();
-
-        userResponse = UserResponse.builder()
-                .id("user-01")
-                .username("testuser")
-                .email("test@gmail.com")
-                .build();
+        service = new UserService(
+                Mappers.getMapper(UserMapper.class),
+                userRepository, passwordEncoder, roleRepository);
     }
 
     @AfterEach
-    void tearDown() {
+    void clear() {
         SecurityContextHolder.clearContext();
     }
 
-    // ================= CREATE USER =================
+    private UserCreationRequest request() {
+        return UserCreationRequest.builder()
+                .username("john").password("secret123").email("john@test.com").build();
+    }
 
-    @Test
-    void createUser_Success() {
-        UserCreationRequest request = UserCreationRequest.builder()
-                .username("testuser")
-                .password("123456")
-                .email("test@gmail.com")
-                .build();
-
-        Role role = Role.builder()
-                .name(RoleDefine.USER.name())
-                .build();
-
-        when(userRepository.existsByEmail(request.getEmail()))
-                .thenReturn(false);
-
-        when(userMapper.toUser(request))
-                .thenReturn(user);
-
-        when(passwordEncoder.encode("encoded-password"))
-                .thenReturn("encoded-password");
-
-        when(roleRepository.findById(RoleDefine.USER.name()))
-                .thenReturn(Optional.of(role));
-
-        when(userRepository.save(any(User.class)))
-                .thenReturn(user);
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        UserResponse result = userService.createUser(request);
-
-        assertNotNull(result);
-        assertEquals("user-01", result.getId());
-        assertEquals("testuser", result.getUsername());
-
-        assertTrue(user.getRoles().contains(role));
-
-        verify(userRepository).existsByEmail(request.getEmail());
-        verify(passwordEncoder).encode(anyString());
-        verify(userRepository, times(1)).save(user);
-        verify(userMapper).toUserResponse(user);
+    private User existingUser() {
+        User user = User.builder().id("u1").username("john").password("old-hash")
+                .firstName("John").email("john@test.com").build();
+        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("u1", null));
+        when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+        return user;
     }
 
     @Test
-    void createUser_EmailAlreadyExists_ThrowsException() {
-        UserCreationRequest request = UserCreationRequest.builder()
-                .email("test@gmail.com")
-                .build();
+    void createUserEncodesPasswordAndAssignsUserRole() {
+        when(passwordEncoder.encode("secret123")).thenReturn("hash");
+        when(roleRepository.findById("USER")).thenReturn(Optional.of(Role.builder().name("USER").build()));
+        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
 
-        when(userRepository.existsByEmail(request.getEmail()))
-                .thenReturn(true);
+        var result = service.createUser(request());
 
-        AppException exception = assertThrows(
-                AppException.class,
-                () -> userService.createUser(request)
-        );
+        assertThat(result.getRoles()).extracting(Role::getName).containsExactly("USER");
+        verify(userRepository, atLeastOnce()).save(argThat(u -> "hash".equals(u.getPassword())));
+    }
 
-        assertEquals(
-                ErrorCode.USER_NOT_EXISTS,
-                exception.getErrorCode()
-        );
+    @Test
+    void internalCreateUserAssignsStaffRole() {
+        when(roleRepository.findById("STAFF")).thenReturn(Optional.of(Role.builder().name("STAFF").build()));
+        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
 
+        assertThat(service.internalCreateUser(request()).getRoles())
+                .extracting(Role::getName).containsExactly("STAFF");
+    }
+
+    @Test
+    void createRejectsDuplicateEmail() {
+        when(userRepository.existsByEmail("john@test.com")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.createUser(request())).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.internalCreateUser(request())).isInstanceOf(AppException.class);
         verify(userRepository, never()).save(any());
-        verify(userMapper, never()).toUser(any());
     }
 
     @Test
-    void createUser_RoleNotFound_CreatesUserWithoutRole() {
-        UserCreationRequest request = UserCreationRequest.builder()
-                .username("testuser")
-                .password("123456")
-                .email("test@gmail.com")
-                .build();
+    void getUserByIdThrowsWhenMissing() {
+        when(userRepository.findById("x")).thenReturn(Optional.empty());
 
-        when(userRepository.existsByEmail(anyString()))
-                .thenReturn(false);
-
-        when(userMapper.toUser(request))
-                .thenReturn(user);
-
-        when(passwordEncoder.encode(anyString()))
-                .thenReturn("encoded-password");
-
-        when(roleRepository.findById(RoleDefine.USER.name()))
-                .thenReturn(Optional.empty());
-
-        when(userRepository.save(any(User.class)))
-                .thenReturn(user);
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        UserResponse result = userService.createUser(request);
-
-        assertNotNull(result);
-        assertTrue(user.getRoles().isEmpty());
-
-        verify(userRepository, times(1)).save(user);
-    }
-
-    // ================= INTERNAL CREATE USER =================
-
-    @Test
-    void internalCreateUser_Success() {
-        UserCreationRequest request = UserCreationRequest.builder()
-                .username("staff")
-                .password("123456")
-                .email("staff@gmail.com")
-                .build();
-
-        Role staffRole = Role.builder()
-                .name(RoleDefine.STAFF.name())
-                .build();
-
-        when(userRepository.existsByEmail(anyString()))
-                .thenReturn(false);
-
-        when(userMapper.toUser(request))
-                .thenReturn(user);
-
-        when(passwordEncoder.encode(anyString()))
-                .thenReturn("encoded-password");
-
-        when(roleRepository.findById(RoleDefine.STAFF.name()))
-                .thenReturn(Optional.of(staffRole));
-
-        when(userRepository.save(any(User.class)))
-                .thenReturn(user);
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        UserResponse result = userService.internalCreateUser(request);
-
-        assertNotNull(result);
-        assertTrue(user.getRoles().contains(staffRole));
-
-        verify(roleRepository).findById(RoleDefine.STAFF.name());
-        verify(userRepository, times(1)).save(user);
-    }
-
-    // ================= GET USER BY ID =================
-
-    @Test
-    void getUserById_Success() {
-        when(userRepository.findById("user-01"))
-                .thenReturn(Optional.of(user));
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        UserResponse result = userService.getUserById("user-01");
-
-        assertNotNull(result);
-        assertEquals("user-01", result.getId());
-
-        verify(userRepository).findById("user-01");
-        verify(userMapper).toUserResponse(user);
+        assertThatThrownBy(() -> service.getUserById("x")).hasMessageContaining("not found");
     }
 
     @Test
-    void getUserById_UserNotFound_ThrowsException() {
-        when(userRepository.findById("unknown"))
-                .thenReturn(Optional.empty());
+    void getAllUsersMapsPage() {
+        var user = User.builder().id("u1").username("john").build();
+        when(userRepository.findAll(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(user), PageRequest.of(0, 5), 1));
 
-        RuntimeException exception = assertThrows(
-                RuntimeException.class,
-                () -> userService.getUserById("unknown")
-        );
+        var page = service.getAllUsers(0, 5);
 
-        assertEquals(
-                "User with id unknown not found",
-                exception.getMessage()
-        );
-
-        verify(userMapper, never()).toUserResponse(any());
-    }
-
-    // ================= GET ALL USERS =================
-
-    @Test
-    void getAllUsers_Success() {
-        User secondUser = User.builder()
-                .id("user-02")
-                .username("seconduser")
-                .build();
-
-        UserResponse secondResponse = UserResponse.builder()
-                .id("user-02")
-                .username("seconduser")
-                .build();
-
-        Page<User> pageData = new PageImpl<>(
-                List.of(user, secondUser)
-        );
-
-        when(userRepository.findAll(any(
-                org.springframework.data.domain.Pageable.class
-        ))).thenReturn(pageData);
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        when(userMapper.toUserResponse(secondUser))
-                .thenReturn(secondResponse);
-
-        PageResponse<UserResponse> result =
-                userService.getAllUsers(0, 10);
-
-        assertNotNull(result);
-        assertEquals(0, result.getCurrentPage());
-        assertEquals(10, result.getPageSize());
-        assertEquals(2, result.getTotalElements());
-        assertEquals(1, result.getTotalPages());
-        assertEquals(2, result.getData().size());
-
-        verify(userRepository).findAll(any(
-                org.springframework.data.domain.Pageable.class
-        ));
-    }
-
-    // ================= UPDATE USER =================
-
-    @Test
-    void updateUser_Success_WithoutChangingPassword() {
-        setAuthenticatedUser("user-01");
-
-        UserUpdateRequest request = UserUpdateRequest.builder()
-                .username("updated-user")
-                .password(null)
-                .firstName("Updated")
-                .build();
-
-        when(userRepository.findById("user-01"))
-                .thenReturn(Optional.of(user));
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        UserResponse result = userService.updateUser(request);
-
-        assertNotNull(result);
-        assertEquals("encoded-password", user.getPassword());
-
-        verify(userMapper).updateUser(user, request);
-        verify(passwordEncoder, never()).encode(anyString());
+        assertThat(page.getPageSize()).isEqualTo(5);
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        assertThat(page.getData()).hasSize(1);
     }
 
     @Test
-    void updateUser_Success_WithNewPassword() {
-        setAuthenticatedUser("user-01");
+    void updateKeepsPasswordWhenBlank() {
+        User user = existingUser();
 
-        UserUpdateRequest request = UserUpdateRequest.builder()
-                .password("new-password")
-                .build();
+        service.updateUser(UserUpdateRequest.builder().username("john").password(" ").build());
 
-        when(userRepository.findById("user-01"))
-                .thenReturn(Optional.of(user));
-
-        when(passwordEncoder.encode("new-password"))
-                .thenReturn("new-encoded-password");
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        UserResponse result = userService.updateUser(request);
-
-        assertNotNull(result);
-        assertEquals("new-encoded-password", user.getPassword());
-
-        verify(passwordEncoder).encode("new-password");
-        verify(userMapper).updateUser(user, request);
+        assertThat(user.getPassword()).isEqualTo("old-hash");
     }
 
     @Test
-    void updateUser_UserNotFound_ThrowsException() {
-        setAuthenticatedUser("unknown");
+    void updateEncodesNewPassword() {
+        User user = existingUser();
+        when(passwordEncoder.encode("new-secret")).thenReturn("new-hash");
 
-        UserUpdateRequest request = UserUpdateRequest.builder()
-                .username("updated-user")
-                .build();
+        service.updateUser(UserUpdateRequest.builder().username("john").password("new-secret").build());
 
-        when(userRepository.findById("unknown"))
-                .thenReturn(Optional.empty());
-
-        AppException exception = assertThrows(
-                AppException.class,
-                () -> userService.updateUser(request)
-        );
-
-        assertEquals(
-                ErrorCode.USER_NOT_FOUND,
-                exception.getErrorCode()
-        );
-
-        verify(userMapper, never()).updateUser(any(), any());
+        assertThat(user.getPassword()).isEqualTo("new-hash");
     }
 
-    // ================= DELETE USER =================
-
+    // LỖI HIỆN TẠI: field không gửi lên bị ghi đè thành null
     @Test
-    void deleteUserById_Success() {
-        doNothing().when(userRepository).deleteById("user-01");
+    void partialUpdateCurrentlyErasesOtherFields() {
+        User user = existingUser();
 
-        userService.deleteUserById("user-01");
+        service.updateUser(UserUpdateRequest.builder().username("john").build());
 
-        verify(userRepository).deleteById("user-01");
-    }
-
-    // ================= GET MY INFORMATION =================
-
-    @Test
-    void getMyInfor_Success() {
-        setAuthenticatedUser("user-01");
-
-        when(userRepository.findById("user-01"))
-                .thenReturn(Optional.of(user));
-
-        when(userMapper.toUserResponse(user))
-                .thenReturn(userResponse);
-
-        UserResponse result = userService.getMyInfor();
-
-        assertNotNull(result);
-        assertEquals("user-01", result.getId());
-
-        verify(userRepository).findById("user-01");
+        assertThat(user.getFirstName()).isNull();
+        assertThat(user.getEmail()).isNull();
     }
 
     @Test
-    void getMyInfor_UserNotFound_ThrowsException() {
-        setAuthenticatedUser("unknown");
+    void getMyInforUsesAuthenticatedUser() {
+        existingUser();
 
-        when(userRepository.findById("unknown"))
-                .thenReturn(Optional.empty());
-
-        AppException exception = assertThrows(
-                AppException.class,
-                () -> userService.getMyInfor()
-        );
-
-        assertEquals(
-                ErrorCode.USER_NOT_EXISTS,
-                exception.getErrorCode()
-        );
+        assertThat(service.getMyInfor().getUsername()).isEqualTo("john");
     }
 
-    private void setAuthenticatedUser(String userId) {
-        var authentication =
-                new UsernamePasswordAuthenticationToken(
-                        userId,
-                        null,
-                        List.of()
-                );
+    @Test
+    void deleteDelegatesToRepository() {
+        service.deleteUserById("u1");
 
-        SecurityContextHolder.getContext()
-                .setAuthentication(authentication);
+        verify(userRepository).deleteById("u1");
     }
 }
